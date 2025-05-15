@@ -36,7 +36,7 @@ from causal_nest.stats import (
     graph_integrity_score,
     required_edges_compliance_rate,
 )
-from causal_nest.utils import dagify_graph, dagify_graph_v2
+from causal_nest.utils import dagify_graph, dagify_graph_v2, dagify_graph_v3
 
 known_methods = [
     PC,
@@ -52,7 +52,7 @@ known_methods = [
     SAM,
     BES,
     GRASP,
-    CGNN,
+    # CGNN,
 ]
 
 
@@ -94,7 +94,7 @@ def discover_with_model(
     runtime = end - start
 
     output_graph = (
-        dagify_graph_v2(output_graph, problem.dataset.target) if orient_toward_target else dagify_graph(output_graph)
+        dagify_graph_v3(output_graph, problem.dataset.target) if orient_toward_target else dagify_graph(output_graph)
     )
 
     priority_score = calculate_graph_ranking_score(output_graph, problem.dataset.target)

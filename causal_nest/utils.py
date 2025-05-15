@@ -136,3 +136,65 @@ def dagify_graph_v2(g: nx.DiGraph, target_node) -> nx.DiGraph:
             ncycles = ngc
 
     return g
+
+def dagify_graph_v3(g: nx.DiGraph, target_node) -> nx.DiGraph:
+    """
+    Transform a cyclic directed graph into a DAG, with a bias toward preserving 
+    paths leading to a target node (i.e., encourage causal direction toward the target).
+
+    Args:
+        g (networkx.DiGraph): Input graph, possibly cyclic.
+        target_node (str or int): Node to bias the DAG toward (e.g., a churn label).
+
+    Returns:
+        networkx.DiGraph: Directed Acyclic Graph (DAG) with preferential paths to the target_node.
+    """
+    ncycles = len(list(nx.simple_cycles(g)))
+    while not nx.is_directed_acyclic_graph(g):
+        cycle = next(nx.simple_cycles(g))
+        if len(cycle) == 2:
+            source, target = cycle
+            if target == target_node:
+                continue  # Preserve the edge X -> target_node
+            if g.has_edge(source, target):
+                g.remove_edge(source, target)
+        else:
+            edges = [(cycle[-1], cycle[0])] + list(zip(cycle[:-1], cycle[1:]))
+            scores = []
+            edges_on_path_to_target = set()
+
+            for u, v in edges:
+                weight = g[u][v].get("weight", 1) if g.has_edge(u, v) else 1
+                scores.append(weight)
+
+                # Check if edge is part of *any* path to the target_node
+                try:
+                    for path in nx.all_simple_paths(g, source=v, target=target_node, cutoff=5):
+                        if u in path:  # u -> v -> ... -> target
+                            edges_on_path_to_target.add((u, v))
+                            break
+                except nx.NetworkXNoPath:
+                    continue
+
+            # First try to remove an edge not on any path to the target
+            removable_edges = [e for e in edges if e not in edges_on_path_to_target]
+            if removable_edges:
+                edge_to_remove = min(removable_edges, key=lambda e: g[e[0]][e[1]].get("weight", 1))
+            else:
+                # Fallback: remove the lightest edge, even if it's part of a path
+                min_idx = scores.index(min(scores))
+                edge_to_remove = edges[min_idx]
+
+            i, j = edge_to_remove
+            gc = deepcopy(g)
+            gc.remove_edge(i, j)
+            gc.add_edge(j, i)  # reverse it temporarily to see if it reduces cycles
+            new_cycles = len(list(nx.simple_cycles(gc)))
+            if new_cycles < ncycles:
+                g.remove_edge(i, j)
+                g.add_edge(j, i, weight=min(scores))
+                ncycles = new_cycles
+            else:
+                g.remove_edge(i, j)
+
+    return g

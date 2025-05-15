@@ -42,10 +42,12 @@ RUN Rscript --vanilla -e 'install.packages("https://cran.irsn.fr/src/contrib/Arc
 RUN Rscript --vanilla -e 'install.packages("https://cran.irsn.fr/src/contrib/Archive/CAM/CAM_1.0.tar.gz", repos=NULL, type="source", Ncpus=4)'
 RUN Rscript --vanilla -e 'install.packages("https://cran.irsn.fr/src/contrib/sparsebnUtils_0.0.8.tar.gz", repos=NULL, type="source", Ncpus=4)'
 RUN Rscript --vanilla -e 'install.packages("https://cran.r-project.org/src/contrib/Archive/ccdrAlgorithm/ccdrAlgorithm_0.0.6.tar.gz", repos=NULL, type="source", Ncpus=4)'
-RUN Rscript --vanilla -e 'BiocManager::install(c("discretecdAlgorithm"), Ncpus=4)'
+RUN Rscript --vanilla -e 'install.packages("https://cran.r-project.org/src/contrib/Archive/discretecdAlgorithm/discretecdAlgorithm_0.0.7.tar.gz", repos=NULL, type="source", Ncpus=4)'
+# RUN Rscript --vanilla -e 'BiocManager::install(c("discretecdAlgorithm"), Ncpus=4)'
 
 RUN Rscript --vanilla -e 'library(devtools); install_github("cran/CAM"); install_github("cran/momentchi2"); install_github("Diviyan-Kalainathan/RCIT"); install_github("cran/discretecdAlgorithm")'
 # RUN Rscript --vanilla -e 'install.packages("https://cran.irsn.fr/src/contrib/Archive/sparsebn/sparsebn_0.1.2.tar.gz", repos=NULL, type="source", Ncpus=4)'
+RUN Rscript --vanilla -e 'install.packages("https://cran.r-project.org/src/contrib/Archive/sparsebn/sparsebn_0.1.2.tar.gz", repos=NULL, type="source", Ncpus=4)'
 RUN Rscript --vanilla -e 'install.packages("https://cran.r-project.org/src/contrib/Archive/sparsebn/sparsebn_0.1.2.tar.gz", repos=NULL, type="source", Ncpus=4)'
 RUN Rscript --vanilla -e 'BiocManager::install(c("bnlearn", "CAM", "SID", "D2C", "pcalg", "kpcalg", "glmnet", "mboost"), Ncpus=4)'
 
