@@ -1,17 +1,11 @@
-version: "3"
-
 services:
   causal-nest:
-    image: gfviegas/causal-nest
-    platform: linux/amd64
+    image: causal-nest:dev
     build:
       context: .
+      target: dev
     ports:
-      - "8080:8080"
-      - "8081:8081"
-      - "8082:8082"
-      - "8083:8083"
-      - "8084:8084"
+      - "127.0.0.1:8080:8080"
     volumes:
       - ./:/app
-    command: "poetry run jupyter notebook --no-browser --ip 0.0.0.0 --port 8080 --allow-root"
+    command: jupyter lab --no-browser --ip 0.0.0.0 --port 8080 --allow-root
