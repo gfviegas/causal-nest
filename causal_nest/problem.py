@@ -5,7 +5,7 @@ import networkx as nx
 
 from causal_nest.dataset import Dataset
 from causal_nest.knowledge import Knowledge
-from causal_nest.results import DiscoveryResult, EstimationResult, RefutationResult
+from causal_nest.results import DiscoveryOutcome, DiscoveryResult, EstimationResult, RefutationResult
 
 
 @dataclass
@@ -22,6 +22,7 @@ class Problem:
         ground_truth (Optional[nx.DiGraph]): A graph containing the ground truth for the problem.
         knowledge (Knowledge): Set of required and forbidden edges, which will be evaluated later to prioritize edges while dagifying and shown.
         discovery_results (Optional[Dict[str, DiscoveryResult]]): Map of discovery results. The key is the discovery method name and the value is the result.
+        discovery_outcomes (Optional[Dict[str, DiscoveryOutcome]]): How each method ended, even if not run.
         estimation_results (Optional[Dict[str, List[EstimationResult]]]): Map of estimation results. The key is the discovery method name and the value is the list of feature estimations.
         refutation_results (Optional[Dict[str, List[RefutationResult]]]): Map of refutation results. The key is the discovery method name and the value is the list of feature refutations.
     """
@@ -31,6 +32,7 @@ class Problem:
     ground_truth: Optional[nx.DiGraph] = None
     knowledge: Knowledge = field(default_factory=Knowledge)
     discovery_results: Optional[Dict[str, DiscoveryResult]] = None
+    discovery_outcomes: Optional[Dict[str, DiscoveryOutcome]] = None
     estimation_results: Optional[Dict[str, List[EstimationResult]]] = None
     refutation_results: Optional[Dict[str, List[RefutationResult]]] = None
 

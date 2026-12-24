@@ -11,6 +11,7 @@ from pebble import ProcessPool
 from causal_nest.problem import Problem
 from causal_nest.refutation_models import PlaceboPermute, RandomCommonCause, RefutationMethodModel, SubsetRemoval
 from causal_nest.results import EstimationResult
+from causal_nest.utils import seed_everything
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +40,7 @@ def refute_with_model(problem: Problem, estimation_result: EstimationResult, mod
     return result
 
 
-def refute_estimation(problem: Problem, er: EstimationResult, timeout: int = 180):
+def refute_estimation(problem: Problem, er: EstimationResult, timeout: int = 180, seed: int = None):
     """
     Refutes an estimation result using all known refutation models within a given timeout.
 
@@ -47,10 +48,14 @@ def refute_estimation(problem: Problem, er: EstimationResult, timeout: int = 180
         problem (Problem): The problem instance containing the dataset.
         er (EstimationResult): The estimation result to be refuted.
         timeout (int, optional): The maximum time allowed for the refutation process. Defaults to 180 seconds.
+        seed (int, optional): Makes the tests repeatable, since all of them use random numbers.
 
     Returns:
         dict: A dictionary containing the model name and the refutation results.
     """
+    if seed is not None:
+        seed_everything(seed)
+
     response = {"model": er.model, "results": []}
     start_time = time.time()
 
@@ -87,6 +92,7 @@ def refute_all_results(
     max_seconds_model: int = 25,
     verbose: bool = False,
     max_workers=None,
+    seed: int = None,
 ):
     """
     Refutes all estimation results using all known refutation models within given time constraints.
@@ -97,6 +103,7 @@ def refute_all_results(
         max_seconds_model (int, optional): The maximum time allowed for each model's refutation process. Defaults to 25 seconds.
         verbose (bool, optional): If True, prints warnings and errors. Defaults to False.
         max_workers (int, optional): The maximum number of workers to use. Defaults to the number of CPU cores.
+        seed (int, optional): Makes the tests repeatable. Defaults to None, a different result each time.
 
     Returns:
         Problem: The problem instance with the refutation results added.
@@ -114,7 +121,9 @@ def refute_all_results(
         max_workers = cpu_count()
 
     with ProcessPool(max_workers=max_workers) as pool:
-        futures = [pool.schedule(refute_estimation, args=(problem, er, max_seconds_model)) for er in sorted_results]
+        futures = [
+            pool.schedule(refute_estimation, args=(problem, er, max_seconds_model, seed)) for er in sorted_results
+        ]
 
         done, not_done = wait(futures, timeout=max_seconds_global)
 

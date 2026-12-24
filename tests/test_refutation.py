@@ -27,7 +27,7 @@ def estimation(value, treatment="cause", model="A"):
     return EstimationResult(model=model, treatment=treatment, estimate=SimpleNamespace(value=value))
 
 
-def slow_refutation(problem, er, timeout):
+def slow_refutation(problem, er, timeout, seed=None):
     time.sleep(40)
 
 

@@ -27,7 +27,7 @@ from causal_nest.discovery_models import (
     DiscoveryMethodModel,
 )
 from causal_nest.problem import Problem
-from causal_nest.results import DiscoveryResult
+from causal_nest.results import DiscoveryOutcome, DiscoveryResult, DiscoveryStatus
 from causal_nest.stats import (
     calculate_auc_pr,
     calculate_graph_ranking_score,
@@ -37,7 +37,7 @@ from causal_nest.stats import (
     graph_integrity_score,
     required_edges_compliance_rate,
 )
-from causal_nest.utils import dagify_graph, dagify_graph_v3
+from causal_nest.utils import dagify_graph, dagify_graph_v3, seed_everything
 
 logger = logging.getLogger(__name__)
 
@@ -137,16 +137,19 @@ def discover_with_model(
     return dr
 
 
-def _run_discover_with_model_task(args):
+def _run_discover_with_model_task(args, seed=None):
     """
     Helper function to run the discovery process with a model.
 
     Args:
         args (tuple): A tuple containing the arguments for the discover_with_model function.
+        seed (int, optional): Makes the methods that use random numbers repeatable.
 
     Returns:
         DiscoveryResult: The result of the discovery process.
     """
+    if seed is not None:
+        seed_everything(seed)
     return discover_with_model(*args)
 
 
@@ -174,6 +177,7 @@ def discover_with_all_models(
     verbose: bool = False,
     max_workers: int = None,
     orient_toward_target: bool = True,
+    seed: int = None,
 ):
     """
     Discovers causal graphs using all applicable models.
@@ -184,22 +188,29 @@ def discover_with_all_models(
         verbose (bool, optional): If True, prints warnings and errors. Defaults to False.
         max_workers (int, optional): The maximum number of workers to use. Defaults to the number of CPU cores.
         orient_toward_target (bool, optional): If True, orients the graph toward the target. Defaults to True.
+        seed (int, optional): Makes the random methods repeatable. Defaults to None, a new result each time.
 
     Returns:
-        Problem: The problem instance with the discovery results added.
+        Problem: The problem instance with the discovery results and outcomes added.
     """
     if max_workers is None:
         max_workers = cpu_count()
 
-    models = applyable_models(problem)
+    restrictions = {model: model().restriction_for(problem.dataset) for model in known_methods}
+    models = [model for model, restriction in restrictions.items() if restriction is None]
 
+    outcomes = {
+        model.__name__: DiscoveryOutcome(DiscoveryStatus.NOT_APPLICABLE, restriction.value)
+        for model, restriction in restrictions.items()
+        if restriction is not None
+    }
     discovery_results = {model.__name__: None for model in models}
 
     with ProcessPool(max_workers=max_workers, initializer=_init_discovery_worker) as pool:
         futures = {
             model.__name__: pool.schedule(
                 _run_discover_with_model_task,
-                args=[(problem, model, verbose, orient_toward_target)],
+                args=[(problem, model, verbose, orient_toward_target), seed],
                 timeout=max_seconds_model,
             )
             for model in models
@@ -207,12 +218,19 @@ def discover_with_all_models(
 
         for name, future in futures.items():
             try:
-                discovery_results[name] = future.result()
+                result = discovery_results[name] = future.result()
+                has_edges = result.output_graph.number_of_edges() > 0
+                outcomes[name] = DiscoveryOutcome(DiscoveryStatus.FOUND if has_edges else DiscoveryStatus.EMPTY)
             except TimeoutError:
                 logger.warning("Discovery with %s took longer than %s seconds", name, max_seconds_model)
+                outcomes[name] = DiscoveryOutcome(DiscoveryStatus.TIMED_OUT)
             except ProcessExpired as error:
                 logger.error("Discovery with %s crashed: %s (exit code %s)", name, error, error.exitcode)
-            except Exception:
+                outcomes[name] = DiscoveryOutcome(
+                    DiscoveryStatus.FAILED, f"The process ended with code {error.exitcode}"
+                )
+            except Exception as error:
                 logger.exception("Discovery with %s failed", name)
+                outcomes[name] = DiscoveryOutcome(DiscoveryStatus.FAILED, f"{type(error).__name__}: {error}")
 
-    return replace(problem, discovery_results=discovery_results)
+    return replace(problem, discovery_results=discovery_results, discovery_outcomes=outcomes)

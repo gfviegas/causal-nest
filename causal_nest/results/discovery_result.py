@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from enum import Enum
 from typing import Optional
 
 import networkx as nx
@@ -56,3 +57,33 @@ class DiscoveryResult:
         print("\n")
 
         return ""
+
+
+class DiscoveryStatus(Enum):
+    """How a method ended."""
+
+    FOUND = "found"
+    """There is a graph with at least one edge."""
+
+    EMPTY = "empty"
+    """The method finished and found no edges."""
+
+    TIMED_OUT = "timed_out"
+    FAILED = "failed"
+
+    NOT_APPLICABLE = "not_applicable"
+    """The method was not run, because the dataset doesn't meet its conditions."""
+
+
+@dataclass
+class DiscoveryOutcome:
+    """
+    How a method ended, including the ones that gave no result.
+
+    Attributes:
+        status (DiscoveryStatus): How the method ended.
+        reason (Optional[str]): The error when it failed, or the `Restriction` value when it is not applicable.
+    """
+
+    status: DiscoveryStatus
+    reason: Optional[str] = None

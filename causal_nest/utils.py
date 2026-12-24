@@ -1,4 +1,10 @@
+import os
+import random
+import sys
+import tempfile
+
 import networkx as nx
+import numpy as np
 from networkx.drawing.nx_pydot import to_pydot
 
 
@@ -149,3 +155,24 @@ def dagify_graph_v3(g: nx.DiGraph, target_node) -> nx.DiGraph:
         return min(candidates, key=lambda e: (_weight(graph, e), e[1] == target_node))
 
     return _dagify(g, pick_edge, target_node)
+
+
+def seed_everything(seed: int):
+    """
+    Makes every source of random numbers used by the methods repeatable, in this process and in the R ones it starts.
+
+    Args:
+        seed (int): The seed.
+    """
+    random.seed(seed)
+    np.random.seed(seed)
+
+    torch = sys.modules.get("torch")
+    if torch is not None:
+        torch.manual_seed(seed)
+
+    # R runs in another process, and reads this file when it starts
+    profile = os.path.join(tempfile.gettempdir(), f"causal_nest_{os.getuid() if hasattr(os, 'getuid') else 0}_{seed}.R")
+    with open(profile, "w") as file:
+        file.write(f"set.seed({int(seed)})\n")
+    os.environ["R_PROFILE_USER"] = profile
