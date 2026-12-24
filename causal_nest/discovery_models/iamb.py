@@ -38,6 +38,7 @@ class IAMB(DiscoveryMethodModel):
             raise ValueError("This method can not be used with this dataset")
 
         m = CDT_IAMB()
-        graph = m.predict(featured_only_data(dataset))
+        # bnlearn refuses whole numbers, which R reads as another type
+        graph = m.predict(featured_only_data(dataset).astype(float))
 
         return graph

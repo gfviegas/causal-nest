@@ -1,0 +1,38 @@
+name: tests
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # Quick feedback: everything that does not need R.
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --python 3.12
+      - run: uv run poe lint
+      - run: uv run poe format_check
+      - run: uv run poe test
+
+  # The whole suite, in the image people actually use. It also proves that the image still builds.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: dev
+          load: true
+          tags: causal-nest:dev
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - run: docker run --rm causal-nest:dev poe test

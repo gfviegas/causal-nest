@@ -1,11 +1,10 @@
 import pytest
+
 from causal_nest.knowledge import Knowledge
 
+
 def test_knowledge_initialization():
-    knowledge = Knowledge(
-        required_edges=[("A", "B"), ("B", "C")],
-        forbidden_edges=[("C", "A"), ("D", "E")]
-    )
+    knowledge = Knowledge(required_edges=[("A", "B"), ("B", "C")], forbidden_edges=[("C", "A"), ("D", "E")])
     assert knowledge.required_edges == [("A", "B"), ("B", "C")]
     assert knowledge.forbidden_edges == [("C", "A"), ("D", "E")]
 

@@ -1,7 +1,21 @@
-from typing import List
+from enum import Enum
+from typing import List, Optional
 
-from causal_nest.dataset import Dataset, FeatureType
+from causal_nest.dataset import Dataset, FeatureType, active_feature_mapping
 from causal_nest.distribution import is_linear, is_normal
+
+
+class Restriction(Enum):
+    """Why a method can't be used with a dataset."""
+
+    FEATURE_TYPES = "feature_types"
+    """There is a feature of a type that the method doesn't accept."""
+
+    NOT_NORMAL = "not_normal"
+    """The method assumes normal data."""
+
+    NOT_LINEAR = "not_linear"
+    """The method assumes linear relationships."""
 
 
 class DiscoveryMethodModel:
@@ -53,9 +67,13 @@ class DiscoveryMethodModel:
         if not isinstance(dataset, Dataset):
             raise ValueError("Field 'dataset' must be a CausalNest `Dataset` instance")
 
-    def is_method_allowed(self, dataset: Dataset):
+    def is_method_allowed(self, dataset: Dataset) -> bool:
+        """Checks if a given method can be applied to a given dataset. See `restriction_for`."""
+        return self.restriction_for(dataset) is None
+
+    def restriction_for(self, dataset: Dataset) -> Optional[Restriction]:
         """
-        Checks if a given method can be applied to a given dataset.
+        Finds what prevents a given method from being applied to a given dataset, if anything does.
 
         It validates as follows, stopping when a falsy condition is met:
             1. Validates the dataset field type mapping with the subclass `allowed_feature_types` field;
@@ -65,22 +83,25 @@ class DiscoveryMethodModel:
         Args:
             dataset (Dataset): The dataset to validate.
 
+        Returns:
+            Optional[Restriction]: The first condition that is not met, or None when the method can be used.
+
         Raises:
-            ValueError: If the dataset does not meet the required conditions.
+            ValueError: If 'dataset' is not an instance of `Dataset`.
         """
         self._check_dataset_valid(dataset)
 
-        type_condition = all(fm.type in self.allowed_feature_types for fm in dataset.feature_mapping)
+        type_condition = all(fm.type in self.allowed_feature_types for fm in active_feature_mapping(dataset))
         if not type_condition:
-            return False
+            return Restriction.FEATURE_TYPES
 
         if self.gaussian_assumption and not is_normal(dataset):
-            return False
+            return Restriction.NOT_NORMAL
 
         if self.linearity_assumption and not is_linear(dataset):
-            return False
+            return Restriction.NOT_LINEAR
 
-        return True
+        return None
 
     def create_graph_from_data(self, data: Dataset, **kwargs):
         """

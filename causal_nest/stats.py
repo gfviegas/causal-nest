@@ -45,7 +45,8 @@ def calculate_sid(graph_1: DiGraph, graph_2: DiGraph) -> float:
     Returns:
         float: The SID value.
     """
-    return SID(graph_1, graph_2)
+    # cdt returns a 0-d array
+    return float(SID(graph_1, graph_2))
 
 
 def calculate_graph_ranking_score(graph: DiGraph, target: str) -> float:

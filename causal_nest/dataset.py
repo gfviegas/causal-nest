@@ -84,9 +84,11 @@ class Dataset:
             )
 
         categorical_features = list(filter(lambda x: x.type == FeatureType.CATEGORICAL, self.feature_mapping))
-        if len(categorical_features) > 1:
+        if len(categorical_features) > 0:
             label_encoder = LabelEncoder()
 
+            # Encode on a copy: the dataframe belongs to the caller
+            self.data = self.data.copy()
             for f in categorical_features:
                 self.data[f.feature] = label_encoder.fit_transform(self.data[f.feature])
 
@@ -121,7 +123,7 @@ def handle_missing_data(dataset: Dataset, method: MissingDataHandlingMethod = Mi
 
     def treat_dataframe(df, method):
         if method == MissingDataHandlingMethod.FORWARD_FILL:
-            return df.fillna(method="ffill")
+            return df.ffill()
         if method == MissingDataHandlingMethod.DROP:
             return df.dropna()
         if method == MissingDataHandlingMethod.FORWARD_INTERPOLATION:
@@ -166,7 +168,7 @@ def problem_type_for_dataset(dataset: Dataset, unique_threshold=0.05):
 
 
 def estimate_feature_importances(dataset: Dataset):
-    features = list(map(lambda x: x.feature, dataset.feature_mapping))
+    features = list(map(lambda x: x.feature, active_feature_mapping(dataset)))
     x = dataset.data[features]
     y = dataset.data[dataset.target]
 
@@ -179,15 +181,18 @@ def estimate_feature_importances(dataset: Dataset):
 
     importances = {f: i for f, i in zip(x.columns, feature_importances)}
 
-    for f in dataset.feature_mapping:
-        f.importance = importances[f.feature]
-
-    updated_feature_mapping = [replace(f, importance=importances[f.feature]) for f in dataset.feature_mapping]
+    updated_feature_mapping = [replace(f, importance=importances.get(f.feature, 0.0)) for f in dataset.feature_mapping]
     sorted_updated_feature_mapping = sorted(updated_feature_mapping, key=lambda f: f.importance, reverse=True)
 
     return replace(dataset, feature_mapping=sorted_updated_feature_mapping)
 
 
+def active_feature_mapping(dataset: Dataset) -> List[FeatureTypeMap]:
+    """The feature mapping without the features marked as `FeatureType.IGNORABLE`."""
+    return [f for f in dataset.feature_mapping if f.type != FeatureType.IGNORABLE]
+
+
 def featured_only_data(dataset: Dataset):
-    whitelist = list(map(lambda x: x.feature, dataset.feature_mapping)) + [dataset.target]
+    """The columns that take part in the analysis: every feature that is not ignorable, and the target."""
+    whitelist = list(map(lambda x: x.feature, active_feature_mapping(dataset))) + [dataset.target]
     return dataset.data[whitelist]

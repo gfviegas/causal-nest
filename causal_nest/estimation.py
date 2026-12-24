@@ -1,14 +1,17 @@
+import logging
 import time
-from concurrent.futures import TimeoutError
 from dataclasses import replace
 from multiprocessing import cpu_count
 
+import networkx as nx
 from dowhy import CausalModel
 from pebble import ProcessPool
 
+from causal_nest.dataset import active_feature_mapping
 from causal_nest.problem import Problem
 from causal_nest.results import DiscoveryResult, EstimationResult
-from causal_nest.utils import graph_to_pydot_string
+
+logger = logging.getLogger(__name__)
 
 
 def estimate_model_effects(problem: Problem, dr: DiscoveryResult, timeout: int = 180):
@@ -27,13 +30,16 @@ def estimate_model_effects(problem: Problem, dr: DiscoveryResult, timeout: int =
     response = {"model": dr.model, "results": []}
     start_time = time.time()
 
-    for f in problem.dataset.feature_mapping:
-        if time.time() - start_time > timeout:
+    for f in active_feature_mapping(problem.dataset):
+        if time.time() - start_time >= timeout:
             # If timeout thershold is reached, then return the results up to that point
             return response
 
-        r = estimate_effect(problem, dr, f.feature)
-        response["results"].append(r)
+        try:
+            response["results"].append(estimate_effect(problem, dr, f.feature))
+        except Exception:
+            # One treatment that can't be estimated must not discard the ones that can
+            logger.exception("Estimation of %s with the graph from %s failed", f.feature, dr.model)
 
     return response
 
@@ -57,11 +63,17 @@ def estimate_effect(problem: Problem, dr: DiscoveryResult, treatment: str) -> Es
     if treatment not in problem.dataset.data.columns:
         raise ValueError("Argument 'treatment' must exist in the dataframe")
 
+    # Pass a graph and not a DOT string: DoWhy parses strings with regular expressions and breaks on some column names
+    # (quotes, or anything ending in ".txt" or ".dot", which it takes for a file path).
+    graph = nx.DiGraph()
+    graph.add_nodes_from(dr.output_graph.nodes())
+    graph.add_edges_from(dr.output_graph.edges())
+
     model = CausalModel(
         data=problem.dataset.data,
         treatment=treatment,
         outcome=problem.dataset.target,
-        graph=graph_to_pydot_string(dr.output_graph),
+        graph=graph,
     )
 
     estimand = model.identify_effect(proceed_when_unidentifiable=True)
@@ -117,14 +129,10 @@ def estimate_all_effects(
         for dr in sorted_results:
             futures.append(pool.schedule(estimate_model_effects, args=(problem, dr, max_seconds_model)))
 
-        for future in futures:
+        for dr, future in zip(sorted_results, futures):
             try:
-                future_result = future.result()
-                if future_result is not None:
-                    estimation_results[future_result["model"]] = future_result["results"]
-            except TimeoutError:
-                pass
-            except Exception as e:
-                pass
+                estimation_results[dr.model] = future.result()["results"]
+            except Exception:
+                logger.exception("Estimation with the graph from %s failed", dr.model)
 
     return replace(problem, estimation_results=estimation_results)

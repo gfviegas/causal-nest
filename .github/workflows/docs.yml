@@ -19,16 +19,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.9'
-
-      - run: pip install poetry
-      - run: poetry env use python3.9
-      - run: poetry install
-      # ADJUST THIS: build your documentation into docs/.
-      # We use a custom build script for pdoc itself, ideally you just run `pdoc -o docs/ ...` here.
-      - run: poetry run pdoc causal_nest -o docs/
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --python 3.12
+      - run: uv run pdoc causal_nest -o docs/
 
       - uses: actions/upload-pages-artifact@v3
         with:

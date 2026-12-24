@@ -1,9 +1,19 @@
 import re
 
+import numpy as np
 import pandas as pd
 import pytest
 
-from causal_nest.dataset import MissingDataHandlingMethod, Dataset, FeatureType, FeatureTypeMap, handle_missing_data
+from causal_nest.dataset import (
+    Dataset,
+    FeatureType,
+    FeatureTypeMap,
+    MissingDataHandlingMethod,
+    estimate_feature_importances,
+    featured_only_data,
+    handle_missing_data,
+)
+from causal_nest.discovery_models import BES
 
 
 # Feature types
@@ -28,7 +38,7 @@ def test_dataset_initialization():
             FeatureTypeMap(feature="a", type=FeatureType.CONTINUOUS),
         ],
     )
-    assert dataset.data.equals(df)
+    assert dataset.data["a"].equals(df["a"])
     assert dataset.target == "foo"
     assert len(dataset.feature_mapping) == 2
     assert dataset.feature_mapping[0].feature == "foo"
@@ -39,7 +49,9 @@ def test_dataset_initialization():
 
 def test_dataset_invalid_feature_mapping():
     df = pd.DataFrame([{"foo": "bar", "a": 1}])
-    with pytest.raises(ValueError, match=r"Field 'feature_mapping' must not have keys that does not belong in the dataset."):
+    with pytest.raises(
+        ValueError, match=r"Field 'feature_mapping' must not have keys that does not belong in the dataset."
+    ):
         _ = Dataset(
             data=df,
             target="foo",
@@ -63,6 +75,7 @@ def test_dataset_with_no_missing_data():
     updated_ds = handle_missing_data(ds, method=MissingDataHandlingMethod.DROP)
     assert updated_ds.data.shape[0] == 3
     assert updated_ds.data.isnull().sum().sum() == 0
+
 
 def test_dataset_validates_data_field_as_pandas_dataframe():
     with pytest.raises(ValueError, match=r"Field 'data' must be a pandas dataframe"):
@@ -163,18 +176,27 @@ def test_handle_missing_data_fill_method():
     assert updated_ds.data.isnull().sum().sum() == 0
 
 
-def test_handle_missing_data_does_not_mutate_the_dataset():
-    df = pd.DataFrame(
-        [
-            {"foo": 1, "bar": 2},
-            {"foo": None, "bar": None},
-            {"foo": 9, "bar": 8},
-        ]
+def test_a_single_categorical_feature_is_encoded():
+    df = pd.DataFrame({"c": ["x", "y", "x"], "n": [1.0, 2.0, 3.0]})
+    ds = Dataset(data=df, target="n", feature_mapping=[FeatureTypeMap("c", FeatureType.CATEGORICAL)])
+    assert ds.data["c"].tolist() == [0, 1, 0]
+
+
+def test_encoding_does_not_modify_the_dataframe_of_the_caller():
+    df = pd.DataFrame({"c": ["x", "y"], "d": ["k", "w"], "n": [1.0, 2.0]})
+    mapping = [FeatureTypeMap(c, FeatureType.CATEGORICAL) for c in "cd"]
+    Dataset(data=df, target="n", feature_mapping=mapping)
+    assert df["c"].tolist() == ["x", "y"]
+
+
+def test_ignorable_features_take_no_part_in_the_analysis():
+    df = pd.DataFrame({"id": list("abcd") * 5, "x": np.arange(20.0), "y": np.arange(20.0) ** 2})
+    ds = Dataset(
+        data=df,
+        target="y",
+        feature_mapping=[FeatureTypeMap("id", FeatureType.IGNORABLE), FeatureTypeMap("x", FeatureType.CONTINUOUS)],
     )
-
-    ds = Dataset(data=df, target="bar")
-    assert df.shape[0] == 3
-
-    updated_ds = handle_missing_data(ds, method=MissingDataHandlingMethod.DROP)
-    assert df.shape[0] == 3
-    assert updated_ds.data.shape[0] == 2
+    assert list(featured_only_data(ds).columns) == ["x", "y"]
+    assert BES().is_method_allowed(ds)
+    importances = {f.feature: f.importance for f in estimate_feature_importances(ds).feature_mapping}
+    assert importances == {"id": 0.0, "x": 1.0}

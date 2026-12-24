@@ -37,7 +37,7 @@ class RefutationResult:
         p_value: float,
         estimated_effect: float,
         new_effect: float,
-        passed: bool = None,
+        passed: Optional[bool] = None,
     ):
         self.treatment = treatment
         self.model = model
@@ -45,5 +45,4 @@ class RefutationResult:
         self.estimated_effect = estimated_effect
         self.new_effect = new_effect
 
-        if passed is None:
-            self.passed = p_value >= 0.05
+        self.passed = p_value >= 0.05 if passed is None else passed
