@@ -4,7 +4,7 @@ import numpy as np
 from scipy.stats import normaltest
 from sklearn import linear_model
 
-from causal_nest.dataset import Dataset, FeatureType
+from causal_nest.dataset import Dataset, FeatureType, active_feature_mapping
 
 normality_checkable_types = [
     FeatureType.CONTINUOUS,
@@ -52,7 +52,7 @@ def is_linear(dataset: Dataset):
     if not isinstance(dataset, Dataset):
         raise ValueError("Argument 'dataset' must be a CausalNest `Dataset` instance")
 
-    pairs = list(combinations([f.feature for f in dataset.feature_mapping] + [dataset.target], 2))
+    pairs = list(combinations([f.feature for f in active_feature_mapping(dataset)] + [dataset.target], 2))
     return all([check_linearity(dataset.data[x].values, dataset.data[y].values) for x, y in pairs])
 
 

@@ -1,15 +1,18 @@
+import logging
+import math
 import time
-from concurrent.futures import FIRST_COMPLETED, TimeoutError, wait
+from concurrent.futures import wait
 from dataclasses import replace
 from multiprocessing import cpu_count
 from timeit import default_timer as timer
-from typing import Dict, List
 
 from pebble import ProcessPool
 
 from causal_nest.problem import Problem
 from causal_nest.refutation_models import PlaceboPermute, RandomCommonCause, RefutationMethodModel, SubsetRemoval
 from causal_nest.results import EstimationResult
+
+logger = logging.getLogger(__name__)
 
 known_methods = [PlaceboPermute, RandomCommonCause, SubsetRemoval]
 
@@ -52,14 +55,30 @@ def refute_estimation(problem: Problem, er: EstimationResult, timeout: int = 180
     start_time = time.time()
 
     for m in known_methods:
-        if time.time() - start_time > timeout:
+        if time.time() - start_time >= timeout:
             # If timeout thershold is reached, then return the results up to that point
             return response
 
-        r = refute_with_model(problem, er, m)
-        response["results"].append(r)
+        try:
+            response["results"].append(refute_with_model(problem, er, m))
+        except Exception:
+            logger.exception("%s failed to refute %s with the graph from %s", m.__name__, er.treatment, er.model)
 
     return response
+
+
+def _is_refutable(er: EstimationResult) -> bool:
+    """
+    Tells if there is something to refute in an estimation.
+
+    Unidentifiable effects have no numeric estimate. When the graph has no path from the feature to the target the effect is
+    zero by definition, not estimated from the data, and DoWhy can't refute it.
+    """
+    if er is None or er.estimate is None or er.estimate.value is None:
+        return False
+    if getattr(er.estimand, "no_directed_path", False):
+        return False
+    return not math.isnan(er.estimate.value)
 
 
 def refute_all_results(
@@ -84,7 +103,7 @@ def refute_all_results(
     """
     sorted_results = list(
         sorted(
-            filter(lambda x: x, [item for sublist in problem.estimation_results.values() for item in sublist]),
+            filter(_is_refutable, [item for sublist in problem.estimation_results.values() for item in sublist or []]),
             key=lambda x: x.estimate.value,
             reverse=True,
         )
@@ -94,36 +113,21 @@ def refute_all_results(
     if max_workers is None:
         max_workers = cpu_count()
 
-    start_time = time.time()
-    elapsed_time = 0
-
     with ProcessPool(max_workers=max_workers) as pool:
-        futures = []
+        futures = [pool.schedule(refute_estimation, args=(problem, er, max_seconds_model)) for er in sorted_results]
 
-        for er in sorted_results:
-            futures.append(pool.schedule(refute_estimation, args=(problem, er, max_seconds_model)))
+        done, not_done = wait(futures, timeout=max_seconds_global)
 
-        for future in futures:
-            remaining_time = max_seconds_global - elapsed_time
-            if remaining_time <= 0:
-                break
+        if not_done:
+            # Leaving the `with` block waits for everything still scheduled, so stop the pool or the limit has no effect
+            logger.warning("Refutation reached %s seconds, %d estimates left", max_seconds_global, len(not_done))
+            pool.stop()
 
-            # Wait for the future to complete with the remaining global timeout
-            done, _ = wait([future], timeout=remaining_time, return_when=FIRST_COMPLETED)
-
-            for future in done:
-                try:
-                    future_result = future.result()
-                    if future_result is not None:
-                        refutation_results[future_result["model"]] = (
-                            refutation_results[future_result["model"]] + future_result["results"]
-                        )
-                except TimeoutError:
-                    pass
-                except Exception as e:
-                    print(f"e: {e}")
-                    pass
-
-            elapsed_time = time.time() - start_time
+        for future in filter(lambda f: f in done, futures):
+            try:
+                future_result = future.result()
+                refutation_results[future_result["model"]] += future_result["results"]
+            except Exception:
+                logger.exception("Refutation failed")
 
     return replace(problem, refutation_results=refutation_results)

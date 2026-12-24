@@ -6,8 +6,8 @@ import pandas as pd
 import pytest
 from networkx import DiGraph
 
-from causal_nest.discovery_models import CAM
 from causal_nest.dataset import Dataset, FeatureType, FeatureTypeMap
+from causal_nest.discovery_models import CAM
 
 
 # Is method allowed
@@ -114,12 +114,11 @@ def test_create_graph_from_data_validates_method_is_allowed():
         c.create_graph_from_data(dataset)
 
 
+@pytest.mark.r
 def test_create_graph_from_data_generates_valid_graph_with_valid_input():
-    df = pd.DataFrame({
-        'A': [1, 2, 3, 4, 5, 1, 2, 3, 4, 8],
-        'B': [5, 4, 3, 2, 1, 5, 4, 3, 2, 1],
-        'C': [2, 3, 4, 5, 6, 3, 4, 5, 6, 7]
-    })
+    df = pd.DataFrame(
+        {"A": [1, 2, 3, 4, 5, 1, 2, 3, 4, 8], "B": [5, 4, 3, 2, 1, 5, 4, 3, 2, 1], "C": [2, 3, 4, 5, 6, 3, 4, 5, 6, 7]}
+    )
 
     dataset = Dataset(
         data=df,

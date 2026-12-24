@@ -1,0 +1,12 @@
+.git
+.github
+.venv
+.vscode
+**/.DS_Store
+**/__pycache__
+**/.pytest_cache
+*.csv
+docs
+notebooks
+resources
+tmp

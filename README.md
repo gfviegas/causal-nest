@@ -15,89 +15,90 @@ CausalNest provides a comprehensive suite of tools for building a full causal pi
 - `stats`: Statistical functions for evaluating causal models.
 - `utils`: Utility functions used across the framework.
 
-## Commands
-- Install: `poetry install` 
-- Test: `poetry run poe test` 
-- Format: `poetry run poe format` 
+## Getting started
+Some discovery algorithms (PC, GES, CAM, the IAMB family...) run in R, so the easiest way to get everything working is the Docker image. It runs natively on Intel/AMD and on Apple Silicon:
+
+```bash
+docker compose up --build                                        # JupyterLab on http://localhost:8080 (the link with the token is in the logs)
+docker compose run --rm causal-nest poe test                     # test suite
+docker build --target runtime -t causal-nest .                   # smaller image, only with the library
+```
+
+Without Docker, you need [uv](https://docs.astral.sh/uv/). Algorithms written in R only work if you also have R and the packages listed in `docker/install_r_packages.R`; the tests that need them are skipped when `Rscript` is not found.
+
+- Install: `uv sync` (add `--group notebooks` to run the notebooks)
+- Test: `uv run poe test`
+- Lint: `uv run poe lint`
+- Format: `uv run poe format`
+
+### Upgrading dependencies
+Every version is pinned, so the image builds the same way every time. To upgrade:
+
+| What | Where |
+| --- | --- |
+| Python packages | Move `exclude-newer` in `pyproject.toml`, then run `uv lock --upgrade` |
+| R packages from CRAN and Bioconductor | `CRAN_SNAPSHOT` in the `Dockerfile` |
+| R packages that were removed from CRAN (and RCIT, from GitHub) | Versions in `docker/install_r_packages.R` |
+| R and Ubuntu | `R_VERSION` in the `Dockerfile` |
+
+Then build the image and run the tests in it.
 
 ## Quick Example
-Here is a quick example of how to use the CausalNest framework with Sachs dataset
+Here is a quick example of how to use the CausalNest framework with the Sachs dataset:
 
 ```python
-import networkx as nx 
-
-
-# Import the dataset
 from cdt.data import load_dataset
-sachs, sachs_ground_truth = load_dataset('sachs')
 
-
-# Define the dataset feature mapping, target, and the problem
-from causal_nest.problem import MissingDataHandlingMethod, Problem, Dataset, handle_missing_data, FeatureTypeMap, FeatureType, estimate_feature_importances
-
-feature_mapping = [FeatureTypeMap(feature=c, type=FeatureType.CONTINUOUS) for c in sachs.drop('plcg', axis=1).columns]
-
-dataset = Dataset(data=sachs, target='plcg', feature_mapping=feature_mapping)
-dataset = handle_missing_data(dataset, MissingDataHandlingMethod.FORWARD_FILL)
-dataset = estimate_feature_importances(dataset)
-problem = Problem(dataset=dataset, description='Sachs')
-
-# Check out the feature sorting (a cool feature from CausalNest)
-print(dataset.feature_mapping)
-
-
-# Causal Discovery
-## Fetch applyable models
-from causal_nest.discovery import applyable_models
-
-models = applyable_models(dataset)
-print(models)
-
-## Run discovery from these models
-from causal_nest.discovery import discover_with_all_models
-
-real_results = discover_with_all_models(dataset)
-print(real_results)
-
-## Sorting results by potential and feature importance
-sorted_results = list(sorted(filter(lambda x: x, real_results.values()), key=lambda x: x.priority_score, reverse=True))
-print(sorted_results)
-
-# Estimating
+from causal_nest.dataset import (
+    Dataset,
+    FeatureType,
+    FeatureTypeMap,
+    MissingDataHandlingMethod,
+    estimate_feature_importances,
+    handle_missing_data,
+)
+from causal_nest.discovery import applyable_models, discover_with_all_models
 from causal_nest.estimation import estimate_all_effects
-
-est_results = estimate_all_effects(dataset, real_results, verbose=True)
-print(est_results)
-
-# Refuting
+from causal_nest.problem import Problem
 from causal_nest.refutation import refute_all_results
-
-ref_results = refute_all_results(dataset, est_results, max_seconds_global=300, max_seconds_model=120)
-print(ref_results)
-
-# Visualizing
-from causal_nest.result import generate_result_graph
-
-graphs = {}
-for r in real_results.values():
-    if (r is None):
-        continue
-
-    graph = generate_result_graph(r, est_results, ref_results, dataset.target)
-    graphs[r.model] = graph
+from causal_nest.result import generate_all_results
 
 
-## Using Graphviz to render a custom DOT
-import pydot
-from graphviz import Source
+# The steps run in separate processes, so scripts need this guard (notebooks don't)
+if __name__ == "__main__":
+    sachs, sachs_ground_truth = load_dataset("sachs")
 
-print('FAST_IAMB')
-graphviz_source = Source(graphs['FAST_IAMB'])
-graphviz_source.render(format='png')
+    # Define the dataset: its target and the type of each feature
+    target = "plcg"
+    feature_mapping = [FeatureTypeMap(feature=c, type=FeatureType.CONTINUOUS) for c in sachs.columns if c != target]
+    dataset = Dataset(data=sachs, target=target, feature_mapping=feature_mapping)
+    dataset = handle_missing_data(dataset, MissingDataHandlingMethod.FORWARD_FILL)
+    dataset = estimate_feature_importances(dataset)
+    print([(f.feature, round(f.importance, 3)) for f in dataset.feature_mapping])  # sorted by importance
 
-print('PC')
-graphviz_source = Source(graphs['PC'])
-graphviz_source.render(format='png')
+    # Define the problem. The ground truth is optional, and so is `knowledge` (see `causal_nest.knowledge`)
+    problem = Problem(dataset=dataset, description="Sachs", ground_truth=sachs_ground_truth)
+
+    # Causal discovery, with every algorithm that suits the data
+    print(applyable_models(problem))
+    problem = discover_with_all_models(problem, max_seconds_model=90)
+
+    found = [r for r in problem.discovery_results.values() if r]
+    for result in sorted(found, key=lambda r: r.priority_score, reverse=True):
+        print(result.model, result.priority_score, result.shd)
+
+    # Effect of each feature on the target, according to each graph
+    problem = estimate_all_effects(problem)
+
+    # Try to refute these effects
+    problem = refute_all_results(problem, max_seconds_global=300, max_seconds_model=120)
+
+    # Draw the graphs. Each one is a DOT string, which Graphviz can render
+    for model, dot in generate_all_results(problem).items():
+        if dot is None:  # the algorithm timed out or failed
+            continue
+        with open(f"{model}.dot", "w") as file:
+            file.write(dot)
 ```
 
 For more detailed examples and usage, please refer to the notebooks directory.

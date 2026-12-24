@@ -1,5 +1,6 @@
 import re
 
+import networkx as nx
 import pandas as pd
 import pytest
 
@@ -7,7 +8,6 @@ from causal_nest.dataset import Dataset
 from causal_nest.knowledge import Knowledge
 from causal_nest.problem import Problem
 from causal_nest.results import DiscoveryResult, EstimationResult, RefutationResult
-import networkx as nx
 
 
 # Problem
@@ -74,6 +74,8 @@ def test_problem_allows_setting_estimation_results():
 
 def test_problem_allows_setting_refutation_results():
     dataset = Dataset(data=pd.DataFrame([{"foo": "bar"}]), target="foo")
-    refutation_result = RefutationResult(treatment="foo", model="test_model", p_value=0.05, estimated_effect=1.0, new_effect=0.5)
+    refutation_result = RefutationResult(
+        treatment="foo", model="test_model", p_value=0.05, estimated_effect=1.0, new_effect=0.5
+    )
     problem = Problem(dataset=dataset, refutation_results={"test_model": [refutation_result]})
     assert problem.refutation_results["test_model"][0] is refutation_result

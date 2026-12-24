@@ -5,8 +5,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from causal_nest.distribution import is_linear, is_normal
 from causal_nest.dataset import Dataset, FeatureType, FeatureTypeMap
+from causal_nest.distribution import is_linear, is_normal
 
 
 # Normality
@@ -65,6 +65,7 @@ def test_is_normal_ignores_non_numeric_features():
 
     result = is_normal(dataset)
     assert result
+
 
 # Linearity
 def test_is_linear_validates_dataset_as_cn_instance():

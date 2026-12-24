@@ -1,6 +1,6 @@
 from typing import List
 
-from causal_nest.dataset import Dataset, FeatureType
+from causal_nest.dataset import Dataset, FeatureType, active_feature_mapping
 from causal_nest.distribution import is_linear, is_normal
 
 
@@ -70,7 +70,7 @@ class DiscoveryMethodModel:
         """
         self._check_dataset_valid(dataset)
 
-        type_condition = all(fm.type in self.allowed_feature_types for fm in dataset.feature_mapping)
+        type_condition = all(fm.type in self.allowed_feature_types for fm in active_feature_mapping(dataset))
         if not type_condition:
             return False
 

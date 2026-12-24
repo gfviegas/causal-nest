@@ -56,6 +56,11 @@ def get_node_style(estimate_value: int, refutations: List[EstimationResult]):
         }
 
 
+def _escape(name) -> str:
+    """Column names come from the user's file: quotes and backslashes would break the DOT string."""
+    return str(name).replace("\\", "\\\\").replace('"', '\\"')
+
+
 def generate_result_graph(
     dr: DiscoveryResult,
     problem: Problem,
@@ -76,11 +81,22 @@ def generate_result_graph(
     estimates = {f: None for f in features}
     refutations = {f: [] for f in features}
 
+    # Either step may have no results for this model, e.g. when it reached its time limit
+    model_estimations = (problem.estimation_results or {}).get(dr.model) or []
+    model_refutations = (problem.refutation_results or {}).get(dr.model) or []
+
     for f in features:
-        estimates[f] = next((r for r in problem.estimation_results[dr.model] if r.treatment == f), None)
+        estimates[f] = next(
+            (
+                r
+                for r in model_estimations
+                if r.treatment == f and r.estimate is not None and r.estimate.value is not None
+            ),
+            None,
+        )
 
     for key in refutations.keys():
-        refutations[key] = list(filter(lambda x: x.treatment == key, problem.refutation_results[dr.model]))
+        refutations[key] = list(filter(lambda x: x.treatment == key, model_refutations))
 
     dot = [
         "digraph G {",
@@ -100,8 +116,8 @@ def generate_result_graph(
 
     for n in dr.output_graph.nodes():
         size = 1
-        style = {"tooltip": n}
-        label = n
+        style = {"tooltip": _escape(n)}
+        label = _escape(n)
 
         if estimates[n] is not None:
             e = estimates[n]
@@ -109,26 +125,26 @@ def generate_result_graph(
 
             # size = min(5, max(1, 1 + abs(e.estimate.value)))
             style = get_node_style(e.estimate.value, r)
-            label = f"{n}\n{e.estimate.value:.2f}"
+            label = f"{_escape(n)}\n{e.estimate.value:.2f}"
 
         if n == problem.dataset.target:
             style = {"fillcolor": "magenta", "color": "purple", "shape": "hexagon", "fontcolor": "white"}
 
         style_str = ", ".join(f'{k}="{v}"' for k, v in style.items())
 
-        dot.append(f'   "{n}"[width={size}, height={size}, label="{label}", {style_str}];')
+        dot.append(f'   "{_escape(n)}"[width={size}, height={size}, label="{label}", {style_str}];')
 
     for u, v in dr.output_graph.edges():
         color = "black"
         if problem.knowledge is not None and (u, v) in problem.knowledge.forbidden_edges:
             color = "red"
 
-        dot.append(f'   "{u}" -> "{v}"[color={color}];')
+        dot.append(f'   "{_escape(u)}" -> "{_escape(v)}"[color={color}];')
 
     if problem.knowledge is not None:
         for u, v in problem.knowledge.required_edges:
             if not dr.output_graph.has_edge(u, v):
-                dot.append(f'   "{u}" -> "{v}"[color="lightgray", style="dashed"];')
+                dot.append(f'   "{_escape(u)}" -> "{_escape(v)}"[color="lightgray", style="dashed"];')
 
     dot.append("}")
 

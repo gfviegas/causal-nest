@@ -6,8 +6,8 @@ import pandas as pd
 import pytest
 from networkx import DiGraph
 
-from causal_nest.discovery_models import IAMB
 from causal_nest.dataset import Dataset, FeatureType, FeatureTypeMap
+from causal_nest.discovery_models import IAMB
 
 
 # Is method allowed
@@ -95,6 +95,7 @@ def test_create_graph_from_data_validates_dataset_as_cn_instance():
         c.create_graph_from_data([1, 2, 3])
 
 
+@pytest.mark.r
 def test_create_graph_from_data_generates_valid_graph_with_valid_input():
     df = pd.DataFrame(data=np.random.normal(0, 5, size=(100, 3)), columns=["foo", "bar", "test"])
 

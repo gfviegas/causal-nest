@@ -41,10 +41,17 @@ class GRASP(DiscoveryMethodModel):
             raise ValueError("This method can not be used with this dataset")
 
         fod = featured_only_data(dataset)
-        mapping = mapping = {i: fod.columns[i] for i in range(len(fod.columns))}
+        columns = list(fod.columns)
 
         g = grasp(fod.to_numpy())
-        graph = nx.from_numpy_array(g.graph, create_using=nx.DiGraph)
-        graph = nx.relabel_nodes(graph, mapping)
+
+        # causal-learn stores the mark of the edge at each end: `i -> j` is g[i, j] = -1 and g[j, i] = 1, and an undirected
+        # `i - j` has -1 on both. Undirected edges are represented here as two opposite edges, as cdt does.
+        graph = nx.DiGraph()
+        graph.add_nodes_from(columns)
+        for i in range(len(columns)):
+            for j in range(len(columns)):
+                if i != j and g.graph[i, j] == -1:
+                    graph.add_edge(columns[i], columns[j])
 
         return graph

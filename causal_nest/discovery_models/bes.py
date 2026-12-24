@@ -41,7 +41,7 @@ class BES(DiscoveryMethodModel):
             raise ValueError("This method can not be used with this dataset")
 
         fod = featured_only_data(dataset)
-        mapping = mapping = {i: fod.columns[i] for i in range(len(fod.columns))}
+        mapping = {i: fod.columns[i] for i in range(len(fod.columns))}
 
         g, _ = bic_exact_search(fod.to_numpy())
         graph = nx.from_numpy_array(g, create_using=nx.DiGraph)

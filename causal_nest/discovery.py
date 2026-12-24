@@ -1,10 +1,11 @@
+import logging
 import os
+import signal
 from concurrent.futures import TimeoutError
 from dataclasses import replace
 from multiprocessing import cpu_count
 from timeit import default_timer as timer
 
-import matplotlib.pyplot as plt
 import networkx as nx
 from pebble import ProcessExpired, ProcessPool
 
@@ -36,7 +37,9 @@ from causal_nest.stats import (
     graph_integrity_score,
     required_edges_compliance_rate,
 )
-from causal_nest.utils import dagify_graph, dagify_graph_v2, dagify_graph_v3
+from causal_nest.utils import dagify_graph, dagify_graph_v3
+
+logger = logging.getLogger(__name__)
 
 known_methods = [
     PC,
@@ -105,7 +108,7 @@ def discover_with_model(
         stats["shd"] = calculate_shd(problem.ground_truth, output_graph)
         stats["sid"] = calculate_sid(problem.ground_truth, output_graph)
 
-    if problem.knowledge is not None and len(problem.knowledge.forbidden_edges) > 0:
+    if problem.knowledge is not None and (problem.knowledge.forbidden_edges or problem.knowledge.required_edges):
         stats["fevr"] = forbidden_edges_violation_rate(output_graph, problem.knowledge)
         stats["recr"] = required_edges_compliance_rate(output_graph, problem.knowledge)
         stats["kis"] = graph_integrity_score(stats["fevr"], stats["recr"])
@@ -124,6 +127,8 @@ def discover_with_model(
     )
 
     if verbose:
+        import matplotlib.pyplot as plt
+
         dr.print()
         nx.draw(output_graph, with_labels=True, node_size=500, font_size=8, node_color="yellow")
         plt.title(f"Discovered graph for {model_name}")
@@ -143,6 +148,24 @@ def _run_discover_with_model_task(args):
         DiscoveryResult: The result of the discovery process.
     """
     return discover_with_model(*args)
+
+
+def _init_discovery_worker():
+    """
+    Makes a worker take its R subprocesses down with it.
+
+    Most methods run in an `Rscript` child process. When a method times out only the Python worker is terminated, and the R
+    process would keep using a CPU until it finished by itself. Each worker leads its own process group and kills it whole.
+    """
+    if os.name != "posix":
+        return
+
+    os.setpgrp()
+
+    def kill_group(_signum, _frame):
+        os.killpg(os.getpgrp(), signal.SIGKILL)
+
+    signal.signal(signal.SIGTERM, kill_group)
 
 
 def discover_with_all_models(
@@ -170,29 +193,26 @@ def discover_with_all_models(
 
     models = applyable_models(problem)
 
-    discovery_results = {models[i].__name__: None for i in range(len(models))}
-    pool_args = [(problem, model, verbose, orient_toward_target) for model in models]
+    discovery_results = {model.__name__: None for model in models}
 
-    with ProcessPool(max_workers=max_workers) as pool:
-        future = pool.map(_run_discover_with_model_task, pool_args, timeout=max_seconds_model)
+    with ProcessPool(max_workers=max_workers, initializer=_init_discovery_worker) as pool:
+        futures = {
+            model.__name__: pool.schedule(
+                _run_discover_with_model_task,
+                args=[(problem, model, verbose, orient_toward_target)],
+                timeout=max_seconds_model,
+            )
+            for model in models
+        }
 
-        iterator = future.result()
-
-        while True:
+        for name, future in futures.items():
             try:
-                result = next(iterator)
-                discovery_results[result.model] = result
-            except StopIteration:
-                break
-            except TimeoutError as _error:
-                if verbose:
-                    print(f"Warning: discovery method took longer than {max_seconds_model} seconds")
+                discovery_results[name] = future.result()
+            except TimeoutError:
+                logger.warning("Discovery with %s took longer than %s seconds", name, max_seconds_model)
             except ProcessExpired as error:
-                print("%s. Exit code: %d" % (error, error.exitcode))
-                # raise error
-            except Exception as error:
-                print("Function raised %s" % error)
-                print(error.traceback)
-                # raise error
+                logger.error("Discovery with %s crashed: %s (exit code %s)", name, error, error.exitcode)
+            except Exception:
+                logger.exception("Discovery with %s failed", name)
 
     return replace(problem, discovery_results=discovery_results)
